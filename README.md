@@ -1,10 +1,10 @@
 # BIND log pipeline for Elasticsearch
 
-Parses BIND9 `named` log lines from all 17 logging categories (`default`,
+Parses BIND9 `named` log lines from all 18 logging categories (`default`,
 `general`, `database`, `security`, `config`, `resolver`, `xfer-in`,
-`xfer-out`, `notify`, `client`, `unmatched`, `queries`, `network`, `update`,
-`dispatch`, `dnssec`, `lame-servers`) into ECS fields plus a `bind.*`
-namespace for category-specific detail.
+`xfer-out`, `notify`, `client`, `unmatched`, `queries`, `query-errors`,
+`network`, `update`, `dispatch`, `dnssec`, `lame-servers`) into ECS fields
+plus a `bind.*` namespace for category-specific detail.
 
 A second pipeline handles **DNS answers**: BIND's text logs only ever
 record the question, so the `bind_dns` Ansible role can capture full
@@ -15,7 +15,7 @@ below.
 
 | File | Purpose |
 |---|---|
-| [named.conf.logging.conf](named.conf.logging.conf) | BIND logging stanza — routes all 17 categories into one file with `print-time yes` (9.11-compatible), `print-category yes`, `print-severity yes`. |
+| [named.conf.logging.conf](named.conf.logging.conf) | BIND logging stanza — routes all 18 categories into one file with `print-time yes` (9.11-compatible), `print-category yes`, `print-severity yes`. |
 | [bind-ingest-pipeline.json](bind-ingest-pipeline.json) | The Elasticsearch ingest pipeline (`PUT _ingest/pipeline/logs-bind@custom`). |
 | [logs-bind@custom.json](logs-bind@custom.json) | Component template with explicit field mappings (ip/long/keyword) that Fleet auto-composes into the `logs-bind-*` index template it generates for the dataset. |
 | [elastic-agent-custom-logs.yml](elastic-agent-custom-logs.yml) | Stream YAML for Elastic Agent's **Custom Logs** integration (Fleet) — filestream input, wired to the pipeline. |
@@ -42,10 +42,12 @@ below.
    UTC if the shipper didn't set it — see **Timezone** below, this needs
    your attention).
 2. `bind.category` drives `event.action`, and a Painless script maps it to
-   ECS `event.category`/`event.type` (e.g. `queries`/`client`/`resolver` →
-   `network`+`dns`; `xfer-in`/`xfer-out`/`notify` → `network`+`connection`;
-   `update` → `configuration`+`change`; `security`/`unmatched` →
-   `network`+`denied`).
+   ECS `event.category`/`event.type` (e.g. `queries`/`query-errors`/
+   `client`/`resolver` → `network`+`dns`; `xfer-in`/`xfer-out`/`notify` →
+   `network`+`connection`; `update` → `configuration`+`change`;
+   `security`/`unmatched` → `network`+`denied`). `query-errors` lines
+   (`query failed (SERVFAIL) for ...` — BIND 9.11+) also land on
+   `event.outcome: failure` via step 4's keyword scan.
 3. A series of small, **unanchored** grok processors then run against
    `bind.message` and pull out whatever structure is present, regardless of
    category — because message shapes repeat across categories (a `client
@@ -102,6 +104,11 @@ in the string, so `event.timezone` is ignored for that format.
 ```bash
 ES_URL=https://localhost:9200 ES_AUTH=elastic:yourpassword ./setup.sh
 ```
+
+TLS certificates are verified: add `ES_CACERT=/path/to/http_ca.crt` for a
+cluster with its own CA, or `ES_INSECURE=1` to skip the check on a lab
+cluster. The script stops at the first request that fails and prints the
+error Elasticsearch or Kibana returned.
 
 (No shell? The same steps can be done in Kibana's Dev Tools console: see
 [Manual setup with Kibana Dev Tools](#manual-setup-with-kibana-dev-tools)
@@ -208,7 +215,7 @@ request again.
 **4. Check what's installed:**
 
 ```console
-GET _ingest/pipeline/bind-*
+GET _ingest/pipeline/logs-bind*
 GET _component_template/logs-bind*
 ```
 
@@ -238,7 +245,11 @@ Then:
 2. In Kibana, go to **Fleet → Agent policies → \<your policy\> → Add
    integration → Custom Logs**. Set:
    - **Dataset name**: `bind`
-   - **Paths**: `/var/log/named/named.log`
+   - **Paths**: `/var/log/named/named.log`. That's the file
+     `named.conf.logging.conf` writes. Servers set up by the `bind_dns`
+     Ansible role write it only with `bind_log_consolidated: true`; with
+     the role's default layout (one file per category) use
+     `/var/log/named/*.log` instead, or nothing is collected.
    - Under **Advanced options**, paste
      [elastic-agent-custom-logs.yml](elastic-agent-custom-logs.yml) into the
      "Custom configurations" YAML box (adds the pipeline reference and
