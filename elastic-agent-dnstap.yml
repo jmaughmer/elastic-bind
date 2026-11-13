@@ -1,10 +1,9 @@
-# Stream-level YAML for a second Elastic Agent "Custom Logs" integration
-# (Fleet), for DNS answers exported from dnstap by the bind_dns Ansible
-# role (bind_dnstap_enabled + bind_dnstap_export_enabled). It sits alongside
-# the text-log integration from elastic-agent-custom-logs.yml.
+# Elastic Agent "Custom Logs" stream config for DNS answers (dnstap NDJSON),
+# for hosts with bind_dnstap_enabled and bind_dnstap_export_enabled set.
 #
-# In Kibana: Fleet -> Agent policies -> <your policy> -> Add integration ->
-# Custom Logs. Fill in the basic fields:
+# This is a second Custom Logs integration, alongside the text-log one from
+# elastic-bind (elastic-agent-custom-logs.yml). In Kibana: Fleet -> Agent
+# policies -> <your policy> -> Add integration -> Custom Logs:
 #   - Dataset name:  bind.dnstap
 #   - Paths:         /var/log/named/dnstap.ndjson*
 #     (the trailing * also picks up dnstap.ndjson.1, .2 ... so lines written
@@ -12,8 +11,18 @@
 #     tracks files by identity, so rotated files aren't read twice)
 # Then paste the block below into "Advanced options" -> "Custom configurations".
 #
-# Unlike the text logs there's no event.timezone to set: each event carries
-# an absolute UTC @timestamp taken from the dnstap message itself.
+# bind-dnstap-to-ndjson already writes ECS field names (dns.question.*,
+# dns.answers[], dns.response_code, client.ip, ...) and an absolute UTC
+# @timestamp, so unlike the text logs there's no event.timezone to set.
+# The logs-bind.dnstap@custom ingest pipeline adds registered domain/
+# subdomain/TLD, event.outcome, event.action and related.ip on top, and the
+# component template of the same name maps the fields (ip, long, ...) —
+# load both with elastic-bind's setup.sh first. Without them, drop the
+# pipeline line: the events still index, just without those extras and
+# with Elasticsearch's default mappings.
+#
+# Identical copies of this file live in elastic-bind/ and in the bind_dns
+# Ansible role's examples/ — keep the two in step when editing.
 
 pipeline: logs-bind.dnstap@custom
 parsers:
@@ -35,10 +44,13 @@ parsers:
 #     data_stream.dataset: bind.dnstap
 #     paths:
 #       - /var/log/named/dnstap.ndjson*
-#     pipeline: logs-bind.dnstap@custom
 #     parsers:
 #       - ndjson:
 #           target: ""
 #           overwrite_keys: true
 #           add_error_key: true
+#
+# A standalone input has no per-input pipeline option; the @custom pipeline
+# applies to Fleet-managed data streams, where the Custom Logs integration
+# references it.
 # ---------------------------------------------------------------------------
