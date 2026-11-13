@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generate kibana/bind-dashboards.ndjson: data views, Lens visualizations,
-saved searches and three dashboards for the BIND data streams (one also
-combining dnstap with the Network Packet Capture integration's DNS data).
+saved searches, navigation links and eight dashboards for the BIND data
+streams (one combining dnstap with the Network Packet Capture integration's
+DNS data).
 
     python3 kibana/build_dashboards.py
 
