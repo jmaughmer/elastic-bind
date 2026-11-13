@@ -4,6 +4,9 @@
 # Custom Logs. Fill in the basic fields:
 #   - Dataset name:  bind
 #   - Paths:         /var/log/named/named.log
+#     (the file named.conf.logging.conf writes; the bind_dns Ansible role
+#     writes it only with bind_log_consolidated: true. With the role's
+#     default one-file-per-category layout use /var/log/named/*.log)
 # Then open "Advanced options" and paste the block below into the
 # "Custom configurations" YAML box. It's merged into the filestream stream
 # Fleet generates from the fields above, so it should NOT repeat type/id/
@@ -31,7 +34,9 @@ parsers:
       # legacy "14-Aug-2026 10:23:45.678" (print-time yes, the 9.11-safe
       # default here) or ISO8601 "2026-08-14T10:23:45.678Z" (print-time
       # iso8601-utc, on BIND versions that support it).
-      pattern: '^(\d{2}-[A-Za-z]{3}-\d{4}|\d{4}-\d{2}-\d{2}T)\d{2}:\d{2}:\d{2}'
+      # The legacy format has a space between date and time; without it in
+      # the pattern no line starts an event and every line gets merged.
+      pattern: '^(\d{2}-[A-Za-z]{3}-\d{4} |\d{4}-\d{2}-\d{2}T)\d{2}:\d{2}:\d{2}'
       negate: true
       match: after
 
@@ -53,7 +58,7 @@ parsers:
 #     parsers:
 #       - multiline:
 #           type: pattern
-#           pattern: '^(\d{2}-[A-Za-z]{3}-\d{4}|\d{4}-\d{2}-\d{2}T)\d{2}:\d{2}:\d{2}'
+#           pattern: '^(\d{2}-[A-Za-z]{3}-\d{4} |\d{4}-\d{2}-\d{2}T)\d{2}:\d{2}:\d{2}'
 #           negate: true
 #           match: after
 # ---------------------------------------------------------------------------
