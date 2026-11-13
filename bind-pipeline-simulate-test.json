@@ -17,6 +17,7 @@
     { "_source": { "message": "14-Aug-2026 10:00:14.000 dispatch: debug 1: createfetch: example.com/A" } },
     { "_source": { "message": "14-Aug-2026 10:00:15.000 dnssec: info: validating example.com/A: no valid signature found" } },
     { "_source": { "message": "14-Aug-2026 10:00:16.000 lame-servers: info: error (unexpected RCODE REFUSED) resolving 'example.com/A/IN': 10.0.0.1#53" } },
+    { "_source": { "message": "14-Aug-2026 10:00:16.500 query-errors: info: query failed (SERVFAIL) for badsite.example/IN/A at query.c:4030" } },
     { "_source": { "message": "2026-08-14T10:00:17.000Z queries: info: client @0x7faaaa 10.0.0.11#12345 (example.org): query: example.org IN MX + (10.0.0.2)" } }
   ]
 }
