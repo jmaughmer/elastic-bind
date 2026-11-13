@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create or update the Kibana alerting rules in kibana/alert-rules.json.
 
-    KIBANA_URL=https://localhost:5601 ES_AUTH=elastic:changeme python3 kibana/load_alert_rules.py
+    KIBANA_URL=https://localhost:5601 ES_AUTH=elastic:yourpassword python3 kibana/load_alert_rules.py
 
 Rules are matched by id: an existing rule is updated in place (its enabled/
 disabled state and, unless ALERT_CONNECTOR_ID is given, its actions are
@@ -13,7 +13,10 @@ kept), a missing one is created enabled. Optional:
                       Management → Alerts) but notify no one.
   DATA_VIEW_ID        dnstap data view id (default bind-dnstap-data-view,
                       from bind-dashboards.ndjson — import that first).
-Standard library only. TLS certificates aren't verified, like setup.sh's curl -k.
+  ES_CACERT           CA file to verify Kibana's certificate with.
+  ES_INSECURE=1       skip certificate verification (lab clusters only).
+Standard library only. Like setup.sh, TLS certificates are verified unless
+ES_INSECURE=1. Exits 1 if any rule failed to create or update.
 """
 
 import base64
@@ -29,7 +32,10 @@ KIBANA = os.environ.get("KIBANA_URL", "").rstrip("/")
 AUTH = os.environ.get("ES_AUTH", "")
 CONNECTOR = os.environ.get("ALERT_CONNECTOR_ID", "")
 DATA_VIEW = os.environ.get("DATA_VIEW_ID", "bind-dnstap-data-view")
-CTX = ssl._create_unverified_context()
+if os.environ.get("ES_INSECURE") == "1":
+    CTX = ssl._create_unverified_context()
+else:
+    CTX = ssl.create_default_context(cafile=os.environ.get("ES_CACERT") or None)
 
 
 def call(method, path, body=None):

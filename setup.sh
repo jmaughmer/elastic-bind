@@ -16,57 +16,94 @@
 # (kibana/alert-rules.json); same credentials as ES_AUTH. Optionally set
 # ALERT_CONNECTOR_ID to a Kibana connector the rules should notify.
 #
-# Usage: ES_URL=https://localhost:9200 ES_AUTH=elastic:changeme ./setup.sh
+# TLS certificates are verified. Set ES_CACERT to the cluster's CA file
+# (e.g. a self-signed http_ca.crt), or ES_INSECURE=1 to skip verification
+# on a lab cluster.
+#
+# Usage: ES_URL=https://localhost:9200 ES_AUTH=elastic:yourpassword ./setup.sh
 #        ES_URL=... ES_AUTH=... KIBANA_URL=https://localhost:5601 ./setup.sh
+#
+# Any failed request (HTTP 4xx/5xx, or no connection) stops the script with
+# the response body, so a banner is only followed by the next one on success.
 
 set -euo pipefail
 
+# The data files are referenced relative to this script, wherever it's run from.
+cd "$(dirname "$0")"
+
 ES_URL="${ES_URL:-https://localhost:9200}"
-ES_AUTH="${ES_AUTH:-elastic:changeme}"
+ES_AUTH="${ES_AUTH:-}"
 KIBANA_URL="${KIBANA_URL:-}"
-CURL="curl -sS -k -u ${ES_AUTH}"
+if [ -z "${ES_AUTH}" ]; then
+  echo "set ES_AUTH=user:password (see the usage at the top of $0)" >&2
+  exit 2
+fi
+
+CURL_OPTS=(-sS)
+if [ -n "${ES_CACERT:-}" ]; then
+  CURL_OPTS+=(--cacert "${ES_CACERT}")
+elif [ "${ES_INSECURE:-0}" = "1" ]; then
+  CURL_OPTS+=(-k)
+fi
+
+# The credentials go to curl in a private config file, not on its command
+# line, where every local user could read them in ps.
+CURL_CONFIG="$(mktemp)"
+trap 'rm -f "${CURL_CONFIG}"' EXIT
+chmod 600 "${CURL_CONFIG}"
+printf 'user = "%s"\n' "$(printf '%s' "${ES_AUTH}" | sed 's/[\\"]/\\&/g')" > "${CURL_CONFIG}"
+
+# request METHOD URL [curl args...]: prints the response body, and exits on
+# an HTTP error status. curl alone exits 0 on 4xx/5xx, which set -e can't see.
+request() {
+  local method="$1" url="$2" body status
+  shift 2
+  body="$(curl "${CURL_OPTS[@]}" -K "${CURL_CONFIG}" -X "${method}" "${url}" -w '\n%{http_code}' "$@")"
+  status="${body##*$'\n'}"
+  body="${body%$'\n'*}"
+  printf '%s\n' "${body}"
+  if [ "${status}" -lt 200 ] || [ "${status}" -ge 300 ]; then
+    echo "FAILED: ${method} ${url} returned HTTP ${status}" >&2
+    exit 1
+  fi
+}
 
 echo "== 1/6 Loading text-log ingest pipeline =="
-${CURL} -X PUT "${ES_URL}/_ingest/pipeline/logs-bind@custom" \
+request PUT "${ES_URL}/_ingest/pipeline/logs-bind@custom" \
   -H 'Content-Type: application/json' \
   --data-binary @bind-ingest-pipeline.json
-echo
 
 echo "== 2/6 Loading logs-bind@custom component template =="
-${CURL} -X PUT "${ES_URL}/_component_template/logs-bind@custom" \
+request PUT "${ES_URL}/_component_template/logs-bind@custom" \
   -H 'Content-Type: application/json' \
   --data-binary @logs-bind@custom.json
-echo
 
 echo "== 3/6 Loading dnstap ingest pipeline =="
-${CURL} -X PUT "${ES_URL}/_ingest/pipeline/logs-bind.dnstap@custom" \
+request PUT "${ES_URL}/_ingest/pipeline/logs-bind.dnstap@custom" \
   -H 'Content-Type: application/json' \
   --data-binary @bind-dnstap-pipeline.json
-echo
 
 echo "== 4/6 Loading logs-bind.dnstap@custom component template =="
-${CURL} -X PUT "${ES_URL}/_component_template/logs-bind.dnstap@custom" \
+request PUT "${ES_URL}/_component_template/logs-bind.dnstap@custom" \
   -H 'Content-Type: application/json' \
   --data-binary @logs-bind.dnstap@custom.json
-echo
 
 echo "== 5/6 Simulating text-log pipeline against sample BIND log lines =="
-${CURL} -X POST "${ES_URL}/_ingest/pipeline/logs-bind@custom/_simulate?pretty" \
+request POST "${ES_URL}/_ingest/pipeline/logs-bind@custom/_simulate?pretty" \
   -H 'Content-Type: application/json' \
   --data-binary @bind-pipeline-simulate-test.json
 
 echo "== 6/6 Simulating dnstap pipeline against sample exported events =="
-${CURL} -X POST "${ES_URL}/_ingest/pipeline/logs-bind.dnstap@custom/_simulate?pretty" \
+request POST "${ES_URL}/_ingest/pipeline/logs-bind.dnstap@custom/_simulate?pretty" \
   -H 'Content-Type: application/json' \
   --data-binary @bind-dnstap-simulate-test.json
 
 if [ -n "${KIBANA_URL}" ]; then
   echo
   echo "== Importing Kibana dashboards (KIBANA_URL set) =="
-  ${CURL} -X POST "${KIBANA_URL}/api/saved_objects/_import?overwrite=true" \
+  request POST "${KIBANA_URL}/api/saved_objects/_import?overwrite=true" \
     -H 'kbn-xsrf: true' \
     --form file=@kibana/bind-dashboards.ndjson
-  echo
 
   # Alerting needs Elasticsearch security enabled and an encryption key in
   # Kibana (xpack.encryptedSavedObjects.encryptionKey); set
