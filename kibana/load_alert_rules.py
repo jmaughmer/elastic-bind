@@ -97,7 +97,8 @@ def main():
     if status != 200:
         sys.exit(f"data view '{DATA_VIEW}' not found in Kibana — import kibana/bind-dashboards.ndjson first")
 
-    rules = json.load(open(os.path.join(HERE, "alert-rules.json"), encoding="utf-8"))["rules"]
+    with open(os.path.join(HERE, "alert-rules.json"), encoding="utf-8") as f:
+        rules = json.load(f)["rules"]
     failures = 0
     for r in rules:
         body = {
